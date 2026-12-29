@@ -23,7 +23,10 @@ const idSchema = z.uuid();
 const canManage = [requireAuth, requireRole("agent", "admin")];
 
 const columns = `id, title, listing_type, price, city, address, description,
-  bedrooms, bathrooms, area_sqft`;
+  bedrooms, bathrooms, area_sqft,
+  (SELECT coalesce(json_agg(json_build_object('id', i.id, 'url', i.url)
+     ORDER BY i.created_at), '[]')
+   FROM property_images i WHERE i.property_id = properties.id) AS images`;
 
 // Public: only approved listings
 propertiesRouter.get("/", async (_req, res) => {

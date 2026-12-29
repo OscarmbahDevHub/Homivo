@@ -2,6 +2,7 @@ import cookieParser from "cookie-parser";
 import express, { type ErrorRequestHandler } from "express";
 import { db } from "./db/pool.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
+import { imagesRouter } from "./modules/properties/images.routes.js";
 import { propertiesRouter } from "./modules/properties/properties.routes.js";
 import { savedRouter } from "./modules/saved/saved.routes.js";
 import { agentRequestsRouter } from "./modules/users/agentRequests.routes.js";
@@ -19,6 +20,7 @@ app.get("/api/health", async (_req, res) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/agent-requests", agentRequestsRouter);
+app.use("/api/properties/:id/images", imagesRouter);
 app.use("/api/properties", propertiesRouter);
 app.use("/api/saved", savedRouter);
 
