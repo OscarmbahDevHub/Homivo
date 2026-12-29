@@ -10,6 +10,11 @@ const fields = z.object({
   listingType: z.enum(["sale", "rent"]),
   price: z.number().positive().max(9_999_999_999),
   city: z.string().trim().min(2).max(80),
+  description: z.string().trim().max(3000).optional(),
+  address: z.string().trim().max(200).optional(),
+  bedrooms: z.number().int().min(0).max(50).optional(),
+  bathrooms: z.number().min(0).max(50).multipleOf(0.5).optional(),
+  areaSqft: z.number().int().positive().max(1_000_000).optional(),
 });
 const changes = fields.partial().extend({
   status: z.enum(["pending", "approved", "rejected"]).optional(),
@@ -17,13 +22,43 @@ const changes = fields.partial().extend({
 const idSchema = z.uuid();
 const canManage = [requireAuth, requireRole("agent", "admin")];
 
+const columns = `id, title, listing_type, price, city, address, description,
+  bedrooms, bathrooms, area_sqft`;
+
 // Public: only approved listings
 propertiesRouter.get("/", async (_req, res) => {
   const result = await db.query(
-    `SELECT id, title, listing_type, price, city FROM properties
+    `SELECT ${columns} FROM properties
      WHERE status = 'approved' ORDER BY created_at DESC LIMIT 50`,
   );
   res.json({ properties: result.rows });
+});
+
+// Agent or admin sees their own listings, including pending ones
+// (must stay above "/:id", or "mine" would be read as an id)
+propertiesRouter.get("/mine", ...canManage, async (_req, res) => {
+  const result = await db.query(
+    `SELECT ${columns}, status FROM properties
+     WHERE owner_id = $1 ORDER BY created_at DESC`,
+    [res.locals.user.id],
+  );
+  res.json({ properties: result.rows });
+});
+
+// Public: one approved listing
+propertiesRouter.get("/:id", async (req, res) => {
+  const id = idSchema.safeParse(req.params.id);
+  const result = id.success
+    ? await db.query(
+        `SELECT ${columns} FROM properties WHERE id = $1 AND status = 'approved'`,
+        [id.data],
+      )
+    : null;
+  if (!result?.rows[0]) {
+    res.status(404).json({ error: "Property not found" });
+    return;
+  }
+  res.json({ property: result.rows[0] });
 });
 
 // Agent or admin creates a listing
@@ -33,12 +68,14 @@ propertiesRouter.post("/", ...canManage, async (req, res) => {
     res.status(400).json({ error: "Check title, listingType, price and city" });
     return;
   }
-  const { title, listingType, price, city } = input.data;
+  const p = input.data;
   // the owner comes from the token, never from the request body
   const result = await db.query(
-    `INSERT INTO properties (owner_id, title, listing_type, price, city)
-     VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-    [res.locals.user.id, title, listingType, price, city],
+    `INSERT INTO properties (owner_id, title, listing_type, price, city,
+       description, address, bedrooms, bathrooms, area_sqft)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+    [res.locals.user.id, p.title, p.listingType, p.price, p.city,
+      p.description ?? "", p.address ?? "", p.bedrooms ?? 0, p.bathrooms ?? 0, p.areaSqft],
   );
   res.status(201).json({ property: result.rows[0] });
 });
@@ -51,7 +88,7 @@ propertiesRouter.patch("/:id", ...canManage, async (req, res) => {
     res.status(400).json({ error: "Send a valid id and at least one change" });
     return;
   }
-  const { title, listingType, price, city, status } = input.data;
+  const p = input.data;
   const isAdmin = res.locals.user.role === "admin";
   // an agent's edit goes back to "pending" for the admin to check again
   const result = await db.query(
@@ -60,10 +97,16 @@ propertiesRouter.patch("/:id", ...canManage, async (req, res) => {
        listing_type = COALESCE($2, listing_type),
        price = COALESCE($3, price),
        city = COALESCE($4, city),
-       status = CASE WHEN $5::boolean THEN COALESCE($6, status) ELSE 'pending' END
+       status = CASE WHEN $5::boolean THEN COALESCE($6, status) ELSE 'pending' END,
+       description = COALESCE($9, description),
+       address = COALESCE($10, address),
+       bedrooms = COALESCE($11, bedrooms),
+       bathrooms = COALESCE($12, bathrooms),
+       area_sqft = COALESCE($13, area_sqft)
      WHERE id = $7 AND ($5::boolean OR owner_id = $8)
      RETURNING *`,
-    [title, listingType, price, city, isAdmin, status, id.data, res.locals.user.id],
+    [p.title, p.listingType, p.price, p.city, isAdmin, p.status, id.data,
+      res.locals.user.id, p.description, p.address, p.bedrooms, p.bathrooms, p.areaSqft],
   );
   if (!result.rows[0]) {
     res.status(404).json({ error: "Property not found" });
