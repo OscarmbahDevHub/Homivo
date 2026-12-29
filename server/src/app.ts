@@ -7,6 +7,9 @@ import { agentRequestsRouter } from "./modules/users/agentRequests.routes.js";
 
 export const app = express();
 
+// Render sits in front of the app: this lets us see each visitor's real IP
+app.set("trust proxy", 1);
+
 app.use(express.json({ limit: "20kb" }));
 app.use(cookieParser());
 
