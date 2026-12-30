@@ -15,15 +15,20 @@ const fields = z.object({
   bedrooms: z.number().int().min(0).max(50).optional(),
   bathrooms: z.number().min(0).max(50).multipleOf(0.5).optional(),
   areaSqft: z.number().int().positive().max(1_000_000).optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
 });
 const changes = fields.partial().extend({
   status: z.enum(["pending", "approved", "rejected"]).optional(),
 });
 const idSchema = z.uuid();
 const canManage = [requireAuth, requireRole("agent", "admin")];
+// latitude and longitude only make sense together
+const halfLocation = (p: { latitude?: number; longitude?: number }) =>
+  (p.latitude === undefined) !== (p.longitude === undefined);
 
 const columns = `id, title, listing_type, price, city, address, description,
-  bedrooms, bathrooms, area_sqft,
+  bedrooms, bathrooms, area_sqft, latitude, longitude,
   (SELECT coalesce(json_agg(json_build_object('id', i.id, 'url', i.url)
      ORDER BY i.created_at), '[]')
    FROM property_images i WHERE i.property_id = properties.id) AS images`;
@@ -35,6 +40,11 @@ const search = z.object({
   minPrice: z.coerce.number().min(0).optional(),
   maxPrice: z.coerce.number().min(0).optional(),
   bedrooms: z.coerce.number().int().min(0).optional(),
+  // the edges of the visible map: send all four or none
+  north: z.coerce.number().min(-90).max(90).optional(),
+  south: z.coerce.number().min(-90).max(90).optional(),
+  east: z.coerce.number().min(-180).max(180).optional(),
+  west: z.coerce.number().min(-180).max(180).optional(),
   sort: z.enum(["newest", "price_asc", "price_desc"]).default("newest"),
   page: z.coerce.number().int().min(1).max(1000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(12),
@@ -54,13 +64,21 @@ propertiesRouter.get("/", async (req, res) => {
     return;
   }
   const f = input.data;
+  const edges = [f.north, f.south, f.east, f.west];
+  const sent = edges.filter((edge) => edge !== undefined).length;
+  if (sent !== 0 && sent !== 4) {
+    res.status(400).json({ error: "Send north, south, east and west together" });
+    return;
+  }
   const where = `WHERE status = 'approved'
     AND ($1::text IS NULL OR lower(city) = lower($1))
     AND ($2::text IS NULL OR listing_type = $2)
     AND ($3::numeric IS NULL OR price >= $3)
     AND ($4::numeric IS NULL OR price <= $4)
-    AND ($5::int IS NULL OR bedrooms >= $5)`;
-  const values = [f.city, f.listingType, f.minPrice, f.maxPrice, f.bedrooms];
+    AND ($5::int IS NULL OR bedrooms >= $5)
+    AND ($6::float8 IS NULL OR
+      (latitude BETWEEN $7 AND $6 AND longitude BETWEEN $9 AND $8))`;
+  const values = [f.city, f.listingType, f.minPrice, f.maxPrice, f.bedrooms, ...edges];
 
   const count = await db.query(
     `SELECT count(*)::int AS total FROM properties ${where}`,
@@ -68,7 +86,7 @@ propertiesRouter.get("/", async (req, res) => {
   );
   const result = await db.query(
     `SELECT ${columns} FROM properties ${where}
-     ORDER BY ${sorting[f.sort]} LIMIT $6 OFFSET $7`,
+     ORDER BY ${sorting[f.sort]} LIMIT $10 OFFSET $11`,
     [...values, f.limit, (f.page - 1) * f.limit],
   );
   res.json({
@@ -109,18 +127,19 @@ propertiesRouter.get("/:id", async (req, res) => {
 // Agent or admin creates a listing
 propertiesRouter.post("/", ...canManage, async (req, res) => {
   const input = fields.safeParse(req.body);
-  if (!input.success) {
-    res.status(400).json({ error: "Check title, listingType, price and city" });
+  if (!input.success || halfLocation(input.data)) {
+    res.status(400).json({ error: "Check title, listingType, price, city and location" });
     return;
   }
   const p = input.data;
   // the owner comes from the token, never from the request body
   const result = await db.query(
     `INSERT INTO properties (owner_id, title, listing_type, price, city,
-       description, address, bedrooms, bathrooms, area_sqft)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+       description, address, bedrooms, bathrooms, area_sqft, latitude, longitude)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
     [res.locals.user.id, p.title, p.listingType, p.price, p.city,
-      p.description ?? "", p.address ?? "", p.bedrooms ?? 0, p.bathrooms ?? 0, p.areaSqft],
+      p.description ?? "", p.address ?? "", p.bedrooms ?? 0, p.bathrooms ?? 0, p.areaSqft,
+      p.latitude, p.longitude],
   );
   res.status(201).json({ property: result.rows[0] });
 });
@@ -129,7 +148,12 @@ propertiesRouter.post("/", ...canManage, async (req, res) => {
 propertiesRouter.patch("/:id", ...canManage, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   const input = changes.safeParse(req.body);
-  if (!id.success || !input.success || Object.keys(input.data).length === 0) {
+  if (
+    !id.success ||
+    !input.success ||
+    Object.keys(input.data).length === 0 ||
+    halfLocation(input.data)
+  ) {
     res.status(400).json({ error: "Send a valid id and at least one change" });
     return;
   }
@@ -147,11 +171,14 @@ propertiesRouter.patch("/:id", ...canManage, async (req, res) => {
        address = COALESCE($10, address),
        bedrooms = COALESCE($11, bedrooms),
        bathrooms = COALESCE($12, bathrooms),
-       area_sqft = COALESCE($13, area_sqft)
+       area_sqft = COALESCE($13, area_sqft),
+       latitude = COALESCE($14, latitude),
+       longitude = COALESCE($15, longitude)
      WHERE id = $7 AND ($5::boolean OR owner_id = $8)
      RETURNING *`,
     [p.title, p.listingType, p.price, p.city, isAdmin, p.status, id.data,
-      res.locals.user.id, p.description, p.address, p.bedrooms, p.bathrooms, p.areaSqft],
+      res.locals.user.id, p.description, p.address, p.bedrooms, p.bathrooms, p.areaSqft,
+      p.latitude, p.longitude],
   );
   if (!result.rows[0]) {
     res.status(404).json({ error: "Property not found" });
