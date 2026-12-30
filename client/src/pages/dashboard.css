@@ -1,0 +1,5 @@
+textarea { font: inherit; padding: 11px 12px; border-radius: 8px; border: 1px solid #d6d9d4; }
+.form { max-width: 560px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0; }
+.panel { background: white; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+.thumb { width: 110px; height: 80px; object-fit: cover; border-radius: 8px; }

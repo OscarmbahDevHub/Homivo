@@ -6,6 +6,7 @@ import { AuthProvider } from "./auth.tsx";
 import HomeActions from "./components/HomeActions.tsx";
 import Nav from "./components/Nav.tsx";
 import "./index.css";
+import Dashboard from "./pages/Dashboard.tsx";
 import Listing from "./pages/Listing.tsx";
 import Login from "./pages/Login.tsx";
 import Saved from "./pages/Saved.tsx";
@@ -20,6 +21,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/homes/:id" element={<><Listing /><HomeActions /></>} />
           <Route path="/login" element={<Login />} />
           <Route path="/saved" element={<Saved />} />
+          <Route path="/dashboard" element={<Dashboard />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

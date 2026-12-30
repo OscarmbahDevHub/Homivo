@@ -22,14 +22,15 @@ function refresh() {
 
 // use this for any request that needs login
 export async function api(path: string, method = "GET", body?: object) {
+  const isFile = body instanceof FormData; // photo uploads
   const send = () =>
     fetch(path, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,
-        ...(body && { "Content-Type": "application/json" }),
+        ...(body && !isFile && { "Content-Type": "application/json" }),
       },
-      body: body && JSON.stringify(body),
+      body: isFile ? body : body && JSON.stringify(body),
     });
   let res = await send();
   if (res.status === 401 && (await refresh())) res = await send();

@@ -7,6 +7,7 @@ export default function Nav() {
     <nav className="nav">
       <Link to="/" className="brand">Homivo</Link>
       <Link to="/saved">Saved homes</Link>
+      {user && <Link to="/dashboard">Dashboard</Link>}
       {user && (
         <button className="link" onClick={() => signOut().catch(() => {})}>
           Log out ({user.name})
