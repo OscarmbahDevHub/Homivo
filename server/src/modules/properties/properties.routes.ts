@@ -5,6 +5,13 @@ import { requireAuth, requireRole } from "../../middleware/auth.js";
 
 export const propertiesRouter = Router();
 
+// only tour sites we trust may be shown inside our pages
+const tourHosts = ["my.matterport.com", "kuula.co", "www.youtube.com"];
+const tourUrl = z
+  .url({ protocol: /^https$/ })
+  .max(500)
+  .refine((link) => URL.canParse(link) && tourHosts.includes(new URL(link).hostname));
+
 const fields = z.object({
   title: z.string().trim().min(5).max(120),
   listingType: z.enum(["sale", "rent"]),
@@ -17,6 +24,7 @@ const fields = z.object({
   areaSqft: z.number().int().positive().max(1_000_000).optional(),
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
+  tourUrl: tourUrl.optional(),
 });
 const changes = fields.partial().extend({
   status: z.enum(["pending", "approved", "rejected"]).optional(),
@@ -28,7 +36,7 @@ const halfLocation = (p: { latitude?: number; longitude?: number }) =>
   (p.latitude === undefined) !== (p.longitude === undefined);
 
 const columns = `id, title, listing_type, price, city, address, description,
-  bedrooms, bathrooms, area_sqft, latitude, longitude,
+  bedrooms, bathrooms, area_sqft, latitude, longitude, tour_url,
   (SELECT coalesce(json_agg(json_build_object('id', i.id, 'url', i.url)
      ORDER BY i.created_at), '[]')
    FROM property_images i WHERE i.property_id = properties.id) AS images`;
@@ -135,11 +143,11 @@ propertiesRouter.post("/", ...canManage, async (req, res) => {
   // the owner comes from the token, never from the request body
   const result = await db.query(
     `INSERT INTO properties (owner_id, title, listing_type, price, city,
-       description, address, bedrooms, bathrooms, area_sqft, latitude, longitude)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+       description, address, bedrooms, bathrooms, area_sqft, latitude, longitude, tour_url)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
     [res.locals.user.id, p.title, p.listingType, p.price, p.city,
       p.description ?? "", p.address ?? "", p.bedrooms ?? 0, p.bathrooms ?? 0, p.areaSqft,
-      p.latitude, p.longitude],
+      p.latitude, p.longitude, p.tourUrl],
   );
   res.status(201).json({ property: result.rows[0] });
 });
@@ -173,12 +181,13 @@ propertiesRouter.patch("/:id", ...canManage, async (req, res) => {
        bathrooms = COALESCE($12, bathrooms),
        area_sqft = COALESCE($13, area_sqft),
        latitude = COALESCE($14, latitude),
-       longitude = COALESCE($15, longitude)
+       longitude = COALESCE($15, longitude),
+       tour_url = COALESCE($16, tour_url)
      WHERE id = $7 AND ($5::boolean OR owner_id = $8)
      RETURNING *`,
     [p.title, p.listingType, p.price, p.city, isAdmin, p.status, id.data,
       res.locals.user.id, p.description, p.address, p.bedrooms, p.bathrooms, p.areaSqft,
-      p.latitude, p.longitude],
+      p.latitude, p.longitude, p.tourUrl],
   );
   if (!result.rows[0]) {
     res.status(404).json({ error: "Property not found" });
