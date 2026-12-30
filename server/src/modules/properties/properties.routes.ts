@@ -28,13 +28,55 @@ const columns = `id, title, listing_type, price, city, address, description,
      ORDER BY i.created_at), '[]')
    FROM property_images i WHERE i.property_id = properties.id) AS images`;
 
-// Public: only approved listings
-propertiesRouter.get("/", async (_req, res) => {
-  const result = await db.query(
-    `SELECT ${columns} FROM properties
-     WHERE status = 'approved' ORDER BY created_at DESC LIMIT 50`,
+// Search filters: everything is optional
+const search = z.object({
+  city: z.string().trim().min(1).max(80).optional(),
+  listingType: z.enum(["sale", "rent"]).optional(),
+  minPrice: z.coerce.number().min(0).optional(),
+  maxPrice: z.coerce.number().min(0).optional(),
+  bedrooms: z.coerce.number().int().min(0).optional(),
+  sort: z.enum(["newest", "price_asc", "price_desc"]).default("newest"),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(12),
+});
+// only these exact strings can ever reach ORDER BY
+const sorting = {
+  newest: "created_at DESC, id",
+  price_asc: "price ASC, id",
+  price_desc: "price DESC, id",
+};
+
+// Public: search approved listings
+propertiesRouter.get("/", async (req, res) => {
+  const input = search.safeParse(req.query);
+  if (!input.success) {
+    res.status(400).json({ error: "Check your search filters" });
+    return;
+  }
+  const f = input.data;
+  const where = `WHERE status = 'approved'
+    AND ($1::text IS NULL OR lower(city) = lower($1))
+    AND ($2::text IS NULL OR listing_type = $2)
+    AND ($3::numeric IS NULL OR price >= $3)
+    AND ($4::numeric IS NULL OR price <= $4)
+    AND ($5::int IS NULL OR bedrooms >= $5)`;
+  const values = [f.city, f.listingType, f.minPrice, f.maxPrice, f.bedrooms];
+
+  const count = await db.query(
+    `SELECT count(*)::int AS total FROM properties ${where}`,
+    values,
   );
-  res.json({ properties: result.rows });
+  const result = await db.query(
+    `SELECT ${columns} FROM properties ${where}
+     ORDER BY ${sorting[f.sort]} LIMIT $6 OFFSET $7`,
+    [...values, f.limit, (f.page - 1) * f.limit],
+  );
+  res.json({
+    properties: result.rows,
+    total: count.rows[0].total,
+    page: f.page,
+    pages: Math.ceil(count.rows[0].total / f.limit),
+  });
 });
 
 // Agent or admin sees their own listings, including pending ones
