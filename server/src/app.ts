@@ -1,6 +1,7 @@
 import cookieParser from "cookie-parser";
 import express, { type ErrorRequestHandler } from "express";
 import { db } from "./db/pool.js";
+import { aiRouter } from "./modules/ai/ai.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { imagesRouter } from "./modules/properties/images.routes.js";
 import { propertiesRouter } from "./modules/properties/properties.routes.js";
@@ -23,6 +24,7 @@ app.use("/api/agent-requests", agentRequestsRouter);
 app.use("/api/properties/:id/images", imagesRouter);
 app.use("/api/properties", propertiesRouter);
 app.use("/api/saved", savedRouter);
+app.use("/api/ai", aiRouter);
 
 const onError: ErrorRequestHandler = (err, _req, res, _next) => {
   const status = err.status ?? 500;
