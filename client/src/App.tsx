@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 
 type Property = {
   id: string;
@@ -94,7 +95,7 @@ export default function App() {
 
         <div className="grid">
           {results?.properties.map((home) => (
-            <article className="card" key={home.id}>
+            <Link className="card" key={home.id} to={`/homes/${home.id}`}>
               {home.images[0] ? (
                 <img src={home.images[0].url} alt={home.title} />
               ) : (
@@ -113,7 +114,7 @@ export default function App() {
                   {Number(home.bathrooms) > 0 && ` · ${Number(home.bathrooms)} baths`}
                 </p>
               </div>
-            </article>
+            </Link>
           ))}
         </div>
 
