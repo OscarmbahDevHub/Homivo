@@ -7,6 +7,7 @@ type Listing = {
   id: string;
   title: string;
   listing_type: "sale" | "rent";
+  property_type: "apartment" | "penthouse" | "house";
   price: string;
   city: string;
   address: string;
@@ -199,6 +200,11 @@ export default function Dashboard() {
             <select name="listingType" aria-label="Sale or rent" defaultValue={editing?.listing_type}>
               <option value="sale">For sale</option>
               <option value="rent">For rent</option>
+            </select>
+            <select name="propertyType" aria-label="Property type" defaultValue={editing?.property_type ?? "house"}>
+              <option value="apartment">Apartment</option>
+              <option value="penthouse">Penthouse</option>
+              <option value="house">House</option>
             </select>
             <input name="price" type="number" min="1" step="any" placeholder="Price (USD)" aria-label="Price" required defaultValue={editing?.price} />
             <input name="city" placeholder="City" aria-label="City" required minLength={2} defaultValue={editing?.city} />

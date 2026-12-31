@@ -5,6 +5,7 @@ type Property = {
   id: string;
   title: string;
   listing_type: "sale" | "rent";
+  property_type: "apartment" | "penthouse" | "house";
   price: string;
   city: string;
   bedrooms: number;
@@ -77,6 +78,12 @@ export default function App() {
             <option value="sale">For sale</option>
             <option value="rent">For rent</option>
           </select>
+          <select name="propertyType" aria-label="Property type">
+            <option value="">Any type</option>
+            <option value="apartment">Apartment</option>
+            <option value="penthouse">Penthouse</option>
+            <option value="house">House</option>
+          </select>
           <input name="maxPrice" type="number" min="0" placeholder="Max price" aria-label="Max price" />
           <input name="bedrooms" type="number" min="0" placeholder="Min beds" aria-label="Minimum bedrooms" />
           <select name="sort" aria-label="Sort by">
@@ -102,7 +109,7 @@ export default function App() {
                 <div className="no-photo">No photo yet</div>
               )}
               <div className="card-body">
-                <span className="tag">For {home.listing_type}</span>
+                <span className="tag">{home.property_type} for {home.listing_type}</span>
                 <h2>{home.title}</h2>
                 <p className="price">
                   {money.format(Number(home.price))}

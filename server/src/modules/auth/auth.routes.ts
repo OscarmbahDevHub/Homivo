@@ -16,7 +16,18 @@ const registerSchema = z.object({
 });
 const loginSchema = z.object({ email, password: z.string().max(72) });
 
-const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 });
+// Behind Vercel, many visitors can share one IP address, so logins are
+// counted per email: 10 wrong passwords lock only that email for a while.
+const window = 15 * 60 * 1000;
+const loginLimiter = rateLimit({
+  windowMs: window,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => String(req.body?.email ?? "").trim().toLowerCase(),
+});
+// a wider safety net against someone trying many emails or mass sign-ups
+const registerLimiter = rateLimit({ windowMs: window, limit: 100 });
+const loginNet = rateLimit({ windowMs: window, limit: 200, skipSuccessfulRequests: true });
 const cookieOptions: CookieOptions = {
   httpOnly: true,
   sameSite: "strict",
@@ -40,7 +51,7 @@ async function startSession(res: Response, user: User) {
   return { user, accessToken: signAccessToken(user.id, user.role) };
 }
 
-authRouter.post("/register", limiter, async (req, res) => {
+authRouter.post("/register", registerLimiter, async (req, res) => {
   const input = registerSchema.safeParse(req.body);
   if (!input.success) {
     res.status(400).json({ error: "Check your name, email and password (8+ characters)" });
@@ -61,7 +72,7 @@ authRouter.post("/register", limiter, async (req, res) => {
   res.status(201).json(await startSession(res, result.rows[0]));
 });
 
-authRouter.post("/login", limiter, async (req, res) => {
+authRouter.post("/login", loginNet, loginLimiter, async (req, res) => {
   const input = loginSchema.safeParse(req.body);
   if (!input.success) {
     res.status(400).json({ error: "Email and password are required" });

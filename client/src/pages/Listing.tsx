@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 type Home = {
   title: string;
   listing_type: "sale" | "rent";
+  property_type: "apartment" | "penthouse" | "house";
   price: string;
   city: string;
   address: string;
@@ -83,6 +84,7 @@ export default function Listing() {
           </p>
           <ul className="facts">
             <li>For {home.listing_type}</li>
+            <li style={{ textTransform: "capitalize" }}>{home.property_type}</li>
             {home.bedrooms > 0 && <li>{home.bedrooms} beds</li>}
             {Number(home.bathrooms) > 0 && <li>{Number(home.bathrooms)} baths</li>}
             {home.area_sqft && <li>{home.area_sqft.toLocaleString("en-US")} sq ft</li>}

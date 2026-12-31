@@ -12,7 +12,10 @@ const tourUrl = z
   .max(500)
   .refine((link) => URL.canParse(link) && tourHosts.includes(new URL(link).hostname));
 
+const propertyType = z.enum(["apartment", "penthouse", "house"]);
+
 const fields = z.object({
+  propertyType: propertyType.optional(),
   title: z.string().trim().min(5).max(120),
   listingType: z.enum(["sale", "rent"]),
   price: z.number().positive().max(9_999_999_999),
@@ -35,7 +38,7 @@ const canManage = [requireAuth, requireRole("agent", "admin")];
 const halfLocation = (p: { latitude?: number; longitude?: number }) =>
   (p.latitude === undefined) !== (p.longitude === undefined);
 
-const columns = `id, title, listing_type, price, city, address, description,
+const columns = `id, title, listing_type, property_type, price, city, address, description,
   bedrooms, bathrooms, area_sqft, latitude, longitude, tour_url,
   (SELECT coalesce(json_agg(json_build_object('id', i.id, 'url', i.url)
      ORDER BY i.created_at), '[]')
@@ -45,6 +48,7 @@ const columns = `id, title, listing_type, price, city, address, description,
 const search = z.object({
   city: z.string().trim().min(1).max(80).optional(),
   listingType: z.enum(["sale", "rent"]).optional(),
+  propertyType: propertyType.optional(),
   minPrice: z.coerce.number().min(0).optional(),
   maxPrice: z.coerce.number().min(0).optional(),
   bedrooms: z.coerce.number().int().min(0).optional(),
@@ -85,8 +89,9 @@ propertiesRouter.get("/", async (req, res) => {
     AND ($4::numeric IS NULL OR price <= $4)
     AND ($5::int IS NULL OR bedrooms >= $5)
     AND ($6::float8 IS NULL OR
-      (latitude BETWEEN $7 AND $6 AND longitude BETWEEN $9 AND $8))`;
-  const values = [f.city, f.listingType, f.minPrice, f.maxPrice, f.bedrooms, ...edges];
+      (latitude BETWEEN $7 AND $6 AND longitude BETWEEN $9 AND $8))
+    AND ($10::text IS NULL OR property_type = $10)`;
+  const values = [f.city, f.listingType, f.minPrice, f.maxPrice, f.bedrooms, ...edges, f.propertyType];
 
   const count = await db.query(
     `SELECT count(*)::int AS total FROM properties ${where}`,
@@ -94,7 +99,7 @@ propertiesRouter.get("/", async (req, res) => {
   );
   const result = await db.query(
     `SELECT ${columns} FROM properties ${where}
-     ORDER BY ${sorting[f.sort]} LIMIT $10 OFFSET $11`,
+     ORDER BY ${sorting[f.sort]} LIMIT $11 OFFSET $12`,
     [...values, f.limit, (f.page - 1) * f.limit],
   );
   res.json({
@@ -143,11 +148,12 @@ propertiesRouter.post("/", ...canManage, async (req, res) => {
   // the owner comes from the token, never from the request body
   const result = await db.query(
     `INSERT INTO properties (owner_id, title, listing_type, price, city,
-       description, address, bedrooms, bathrooms, area_sqft, latitude, longitude, tour_url)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
+       description, address, bedrooms, bathrooms, area_sqft, latitude, longitude, tour_url,
+       property_type)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
     [res.locals.user.id, p.title, p.listingType, p.price, p.city,
       p.description ?? "", p.address ?? "", p.bedrooms ?? 0, p.bathrooms ?? 0, p.areaSqft,
-      p.latitude, p.longitude, p.tourUrl],
+      p.latitude, p.longitude, p.tourUrl, p.propertyType ?? "house"],
   );
   res.status(201).json({ property: result.rows[0] });
 });
@@ -182,12 +188,13 @@ propertiesRouter.patch("/:id", ...canManage, async (req, res) => {
        area_sqft = COALESCE($13, area_sqft),
        latitude = COALESCE($14, latitude),
        longitude = COALESCE($15, longitude),
-       tour_url = COALESCE($16, tour_url)
+       tour_url = COALESCE($16, tour_url),
+       property_type = COALESCE($17, property_type)
      WHERE id = $7 AND ($5::boolean OR owner_id = $8)
      RETURNING *`,
     [p.title, p.listingType, p.price, p.city, isAdmin, p.status, id.data,
       res.locals.user.id, p.description, p.address, p.bedrooms, p.bathrooms, p.areaSqft,
-      p.latitude, p.longitude, p.tourUrl],
+      p.latitude, p.longitude, p.tourUrl, p.propertyType],
   );
   if (!result.rows[0]) {
     res.status(404).json({ error: "Property not found" });
