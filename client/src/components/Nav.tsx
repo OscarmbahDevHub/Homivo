@@ -6,6 +6,7 @@ export default function Nav() {
   return (
     <nav className="nav">
       <Link to="/" className="brand">Homivo</Link>
+      <Link to="/map">Map</Link>
       <Link to="/saved">Saved homes</Link>
       {user && <Link to="/dashboard">Dashboard</Link>}
       {user && (

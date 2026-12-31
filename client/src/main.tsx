@@ -9,6 +9,7 @@ import "./index.css";
 import Dashboard from "./pages/Dashboard.tsx";
 import Listing from "./pages/Listing.tsx";
 import Login from "./pages/Login.tsx";
+import MapPage from "./pages/MapPage.tsx";
 import Saved from "./pages/Saved.tsx";
 
 createRoot(document.getElementById("root")!).render(
@@ -19,6 +20,7 @@ createRoot(document.getElementById("root")!).render(
         <Routes>
           <Route path="/" element={<App />} />
           <Route path="/homes/:id" element={<><Listing /><HomeActions /></>} />
+          <Route path="/map" element={<MapPage />} />
           <Route path="/login" element={<Login />} />
           <Route path="/saved" element={<Saved />} />
           <Route path="/dashboard" element={<Dashboard />} />
