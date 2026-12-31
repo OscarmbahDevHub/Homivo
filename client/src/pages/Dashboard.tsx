@@ -45,6 +45,7 @@ export default function Dashboard() {
 
   const isAdmin = user?.role === "admin";
   const canList = isAdmin || user?.role === "agent";
+  const demo = Boolean(user?.email.endsWith("@homivo.demo"));
 
   const load = useCallback(async () => {
     try {
@@ -127,7 +128,9 @@ export default function Dashboard() {
       </p>
       <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
 
-      {user.role === "buyer" && (
+      {demo && <p>Demo account: deleting listings and uploading photos are turned off.</p>}
+
+      {user.role === "buyer" && !demo && (
         <>
           <p>Want to list properties? Ask to become an agent. After approval, refresh this page.</p>
           <button onClick={() => run(() => api("/api/agent-requests", "POST"), "Request sent.")}>
@@ -180,16 +183,20 @@ export default function Dashboard() {
               <strong>{home.title}</strong>
               <p>${Number(home.price).toLocaleString("en-US")} in {home.city}. Status: {home.status}</p>
               <div className="row">
-                <label>
-                  Add photo{" "}
-                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { upload(home.id, e.target.files?.[0]); e.target.value = ""; }} />
-                </label>
+                {!demo && (
+                  <label>
+                    Add photo{" "}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { upload(home.id, e.target.files?.[0]); e.target.value = ""; }} />
+                  </label>
+                )}
                 <button onClick={() => { setEditing(home); setTimeout(() => document.getElementById("listing-form")?.scrollIntoView(), 0); }}>
                   Edit
                 </button>
-                <button onClick={() => { if (confirm("Delete this listing?")) run(() => api(`/api/properties/${home.id}`, "DELETE"), "Listing deleted."); }}>
-                  Delete
-                </button>
+                {!demo && (
+                  <button onClick={() => { if (confirm("Delete this listing?")) run(() => api(`/api/properties/${home.id}`, "DELETE"), "Listing deleted."); }}>
+                    Delete
+                  </button>
+                )}
               </div>
             </div>
           ))}

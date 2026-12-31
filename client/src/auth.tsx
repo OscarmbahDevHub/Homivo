@@ -43,6 +43,7 @@ type Auth = {
   user: User | null | undefined; // undefined means "still checking"
   signIn: (path: "login" | "register", body: object) => Promise<void>;
   signOut: () => Promise<void>;
+  tryDemo: (role: "buyer" | "agent") => Promise<void>;
 };
 
 const AuthContext = createContext<Auth | null>(null);
@@ -60,13 +61,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(data.user);
   }
 
+  async function tryDemo(role: "buyer" | "agent") {
+    const data = await api("/api/auth/demo", "POST", { role });
+    token = data.accessToken;
+    setUser(data.user);
+  }
+
   async function signOut() {
     await api("/api/auth/logout", "POST");
     token = "";
     setUser(null);
   }
 
-  return <AuthContext value={{ user, signIn, signOut }}>{children}</AuthContext>;
+  return <AuthContext value={{ user, signIn, signOut, tryDemo }}>{children}</AuthContext>;
 }
 
 export function useAuth() {

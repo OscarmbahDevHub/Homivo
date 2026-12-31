@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, useAuth } from "../auth.tsx";
+import DemoButtons from "./DemoButtons.tsx";
 
 export default function HomeActions() {
   const { id } = useParams();
@@ -49,7 +50,10 @@ export default function HomeActions() {
   return (
     <section className="actions">
       {!user ? (
-        <p><Link to="/login">Log in</Link> to save this home and ask the AI assistant.</p>
+        <>
+          <p><Link to="/login">Log in</Link> to save this home and ask the AI assistant.</p>
+          <DemoButtons stay />
+        </>
       ) : (
         <>
           <button onClick={toggleSave}>{saved ? "Remove from saved" : "Save home"}</button>

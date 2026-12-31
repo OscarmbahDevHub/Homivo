@@ -38,3 +38,19 @@ export function requireRole(...roles: string[]): RequestHandler {
     next();
   };
 }
+
+// demo accounts are shared by strangers, so some actions are switched off
+export const demoDomain = "@homivo.demo";
+
+export async function isDemo(userId: string) {
+  const result = await db.query("SELECT email FROM users WHERE id = $1", [userId]);
+  return Boolean(result.rows[0]?.email.endsWith(demoDomain));
+}
+
+export const blockDemo: RequestHandler = async (_req, res, next) => {
+  if (await isDemo(res.locals.user.id)) {
+    res.status(403).json({ error: "This is turned off for demo accounts" });
+    return;
+  }
+  next();
+};

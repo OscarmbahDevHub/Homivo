@@ -4,7 +4,7 @@ import { Router, type CookieOptions, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { db } from "../../db/pool.js";
-import { requireAuth, signAccessToken } from "../../middleware/auth.js";
+import { demoDomain, requireAuth, signAccessToken } from "../../middleware/auth.js";
 
 export const authRouter = Router();
 
@@ -58,6 +58,10 @@ authRouter.post("/register", registerLimiter, async (req, res) => {
     return;
   }
   const { name, email, password } = input.data;
+  if (email.endsWith(demoDomain)) {
+    res.status(400).json({ error: "Please use your own email" });
+    return;
+  }
   const passwordHash = await bcrypt.hash(password, 12);
   // role is never read from the request, so it is always "buyer"
   const result = await db.query<User>(
@@ -89,6 +93,43 @@ authRouter.post("/login", loginNet, loginLimiter, async (req, res) => {
     return;
   }
   const { password_hash, ...user } = found;
+  res.json(await startSession(res, user));
+});
+
+// One-click demo for visitors. Only buyer or agent can be chosen, never admin.
+const demoSchema = z.object({ role: z.enum(["buyer", "agent"]) });
+const demoLimiter = rateLimit({ windowMs: window, limit: 200 });
+
+authRouter.post("/demo", demoLimiter, async (req, res) => {
+  const input = demoSchema.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ error: "Choose buyer or agent" });
+    return;
+  }
+  const { role } = input.data;
+  // "!" is not a real password hash, so nobody can log in with a password
+  const result = await db.query<User>(
+    `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, '!', $3)
+     ON CONFLICT (lower(email)) DO UPDATE SET role = $3, password_hash = '!'
+     RETURNING id, name, email, role`,
+    [`Demo ${role}`, `${role}${demoDomain}`, role],
+  );
+  const user = result.rows[0];
+  if (role === "agent") {
+    // tidy up what earlier visitors added, then make sure there is one sample
+    await db.query(
+      "DELETE FROM properties WHERE owner_id = $1 AND created_at < now() - interval '1 day'",
+      [user.id],
+    );
+    await db.query(
+      `INSERT INTO properties (owner_id, title, listing_type, price, city, description,
+         bedrooms, bathrooms)
+       SELECT $1::uuid, 'Sample agent listing (Demo)', 'rent', 1800, 'Austin',
+         'Edit me to try the agent tools. New listings wait for admin approval.', 2, 1
+       WHERE NOT EXISTS (SELECT 1 FROM properties WHERE owner_id = $1::uuid)`,
+      [user.id],
+    );
+  }
   res.json(await startSession(res, user));
 });
 

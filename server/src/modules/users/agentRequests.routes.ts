@@ -1,13 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
 import { db } from "../../db/pool.js";
-import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { blockDemo, requireAuth, requireRole } from "../../middleware/auth.js";
 
 export const agentRequestsRouter = Router();
 agentRequestsRouter.use(requireAuth); // every route needs login
 
 // Buyer asks to become an agent
-agentRequestsRouter.post("/", requireRole("buyer"), async (_req, res) => {
+agentRequestsRouter.post("/", requireRole("buyer"), blockDemo, async (_req, res) => {
   const result = await db.query(
     `INSERT INTO agent_requests (user_id) VALUES ($1)
      ON CONFLICT DO NOTHING RETURNING id, status`,

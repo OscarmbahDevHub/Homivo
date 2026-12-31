@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../auth.tsx";
+import DemoButtons from "../components/DemoButtons.tsx";
 
 export default function Login() {
   const { signIn } = useAuth();
@@ -27,6 +28,7 @@ export default function Login() {
   return (
     <main className="narrow">
       <h1>{isNew ? "Create your account" : "Welcome back"}</h1>
+      <DemoButtons />
       <form className="stack" onSubmit={submit}>
         {isNew && <input name="name" placeholder="Your name" aria-label="Your name" required minLength={2} />}
         <input name="email" type="email" placeholder="Email" aria-label="Email" required />

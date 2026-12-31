@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
+import { useAuth } from "./auth.tsx";
+import DemoButtons from "./components/DemoButtons.tsx";
 
 type Property = {
   id: string;
@@ -31,6 +33,7 @@ export default function App() {
   const [page, setPage] = useState(1);
   const [results, setResults] = useState<Results | null>(null);
   const [error, setError] = useState("");
+  const { user } = useAuth();
 
   // runs again whenever the filters or page change
   useEffect(() => {
@@ -96,6 +99,7 @@ export default function App() {
       </header>
 
       <main>
+        {user === null && <DemoButtons />}
         {error && <p role="alert">{error}</p>}
         {!error && !results && <p>Loading homes...</p>}
         {results && <p>{results.total} {results.total === 1 ? "home" : "homes"} found</p>}

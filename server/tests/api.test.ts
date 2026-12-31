@@ -39,6 +39,17 @@ describe("permissions", () => {
     await db.end();
   });
 
+  it("keeps demo accounts limited", async () => {
+    const admin = await request(app).post("/api/auth/demo").send({ role: "admin" });
+    expect(admin.status).toBe(400);
+    const demo = await request(app).post("/api/auth/demo").send({ role: "agent" });
+    expect(demo.body.user.role).toBe("agent");
+    const res = await request(app)
+      .delete(`/api/properties/${propertyId}`)
+      .set(bearer(demo.body.accessToken));
+    expect(res.status).toBe(403);
+  });
+
   it("never registers an admin", async () => {
     const res = await request(app)
       .post("/api/auth/register")

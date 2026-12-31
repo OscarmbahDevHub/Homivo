@@ -11,7 +11,7 @@ export const aiRouter = Router();
 // Counted per user: behind Vercel, many visitors can share one IP address.
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 10,
+  limit: 30, // demo visitors share one account
   keyGenerator: (_req, res) => res.locals.user.id,
 });
 aiRouter.use(requireAuth, limiter);
@@ -47,6 +47,7 @@ const wishes = z.object({
   listingType: z.enum(["sale", "rent"]),
   maxPrice: z.number().positive(),
   city: z.string().trim().min(2).max(80).optional(),
+  propertyType: z.enum(["apartment", "penthouse", "house"]).optional(),
   bedrooms: z.number().int().min(0).max(50).optional(),
   preferences: z.string().trim().max(300).optional(),
 });
@@ -63,12 +64,16 @@ aiRouter.post("/recommend", async (req, res) => {
   const w = input.data;
   // 1. the DATABASE enforces budget, type, city and bedrooms
   const { rows } = await db.query(
-    `SELECT ${listingColumns} FROM properties
+    `SELECT ${listingColumns},
+       (SELECT url FROM property_images i WHERE i.property_id = properties.id
+        ORDER BY i.created_at LIMIT 1) AS image
+     FROM properties
      WHERE status = 'approved' AND listing_type = $1 AND price <= $2
        AND ($3::text IS NULL OR lower(city) = lower($3))
        AND ($4::int IS NULL OR bedrooms >= $4)
-     ORDER BY created_at DESC LIMIT 10`,
-    [w.listingType, w.maxPrice, w.city, w.bedrooms],
+       AND ($5::text IS NULL OR property_type = $5)
+     ORDER BY created_at DESC LIMIT 20`,
+    [w.listingType, w.maxPrice, w.city, w.bedrooms, w.propertyType],
   );
   if (rows.length === 0) {
     res.json({ recommendations: [], usedAi: false });
@@ -79,7 +84,7 @@ aiRouter.post("/recommend", async (req, res) => {
     const text = await askGemini(
       `Pick up to 3 listings that best fit, with a one-sentence reason each.
 User wishes: ${JSON.stringify(w)}
-Listings: ${JSON.stringify(rows)}`,
+Listings: ${JSON.stringify(rows.map(({ image, ...facts }) => facts))}`,
       picksSchema,
     );
     const { picks } = picksSchema.parse(JSON.parse(text));

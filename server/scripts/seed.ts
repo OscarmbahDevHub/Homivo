@@ -1,6 +1,6 @@
 // Fills the site with 35 invented demo homes and their photos.
 // Use: npx tsx --env-file=.env scripts/seed.ts <admin email> <photo folder>
-// Running it again is safe: it does not create duplicates.
+// Running it again is safe: no duplicate homes, and demo photos are rebuilt.
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -145,18 +145,13 @@ for (const [index, home] of homes.entries()) {
     added++;
   }
 
-  const has = await db.query(
-    "SELECT 1 FROM property_images WHERE property_id = $1 AND public_id LIKE 'homivo/demo/%'",
-    [id],
-  );
-  if (has.rowCount) continue;
-  // replace any test pictures on the demo homes
+  // rebuild the photos of the demo home
   await db.query("DELETE FROM property_images WHERE property_id = $1", [id]);
-  // houses lead with an outside shot, flats with an inside one
-  const cover = type === "house" ? outsides[index % outsides.length] : insides[index % insides.length];
+  // the first photo is the cover: flats and penthouses show their building
+  const covers = type === "house" ? outsides : building.length ? building : insides;
+  const cover = covers[index % covers.length];
   const extra = [1, 2].map((step) => insides[(index + step * 3) % insides.length]);
-  const block = type !== "house" && building.length ? [building[index % building.length]] : [];
-  for (const photo of new Set([cover, ...extra, ...block])) {
+  for (const photo of new Set([cover, ...extra])) {
     await db.query(
       `INSERT INTO property_images (property_id, url, public_id, created_at)
        VALUES ($1, $2, $3, clock_timestamp())`,

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { db } from "../../db/pool.js";
-import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { blockDemo, isDemo, requireAuth, requireRole } from "../../middleware/auth.js";
 
 export const propertiesRouter = Router();
 
@@ -145,6 +145,16 @@ propertiesRouter.post("/", ...canManage, async (req, res) => {
     return;
   }
   const p = input.data;
+  if (await isDemo(res.locals.user.id)) {
+    const count = await db.query(
+      "SELECT count(*)::int AS total FROM properties WHERE owner_id = $1",
+      [res.locals.user.id],
+    );
+    if (count.rows[0].total >= 5) {
+      res.status(403).json({ error: "The demo agent can have up to 5 listings" });
+      return;
+    }
+  }
   // the owner comes from the token, never from the request body
   const result = await db.query(
     `INSERT INTO properties (owner_id, title, listing_type, price, city,
@@ -204,7 +214,7 @@ propertiesRouter.patch("/:id", ...canManage, async (req, res) => {
 });
 
 // Owner or admin deletes
-propertiesRouter.delete("/:id", ...canManage, async (req, res) => {
+propertiesRouter.delete("/:id", ...canManage, blockDemo, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) {
     res.status(400).json({ error: "Invalid id" });

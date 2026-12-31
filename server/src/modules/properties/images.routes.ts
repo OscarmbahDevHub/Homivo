@@ -3,7 +3,7 @@ import { Router, type ErrorRequestHandler } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { db } from "../../db/pool.js";
-import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { blockDemo, requireAuth, requireRole } from "../../middleware/auth.js";
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -37,6 +37,7 @@ imagesRouter.post(
   "/",
   requireAuth,
   requireRole("agent", "admin"),
+  blockDemo,
   // check ownership BEFORE accepting the file
   async (req, res, next) => {
     const id = z.uuid().safeParse(req.params.id);
