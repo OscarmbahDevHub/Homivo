@@ -3,8 +3,32 @@ import { Link } from "react-router";
 import { api, useAuth } from "../auth.tsx";
 import "./dashboard.css";
 
-type Listing = { id: string; title: string; price: string; city: string; status: string };
-type Pending = Listing & { owner: string; description: string; tour_url: string | null; photos: string[] };
+type Listing = {
+  id: string;
+  title: string;
+  listing_type: "sale" | "rent";
+  price: string;
+  city: string;
+  address: string;
+  description: string;
+  bedrooms: number;
+  bathrooms: string;
+  area_sqft: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  tour_url: string | null;
+  status: string;
+};
+type Pending = {
+  id: string;
+  title: string;
+  price: string;
+  city: string;
+  owner: string;
+  description: string;
+  tour_url: string | null;
+  photos: string[];
+};
 type AgentRequest = { id: string; name: string; email: string };
 
 const numbers = ["price", "bedrooms", "bathrooms", "areaSqft", "latitude", "longitude"];
@@ -15,17 +39,23 @@ export default function Dashboard() {
   const [requests, setRequests] = useState<AgentRequest[]>([]);
   const [pending, setPending] = useState<Pending[]>([]);
   const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false); // stops double clicks
+  const [editing, setEditing] = useState<Listing | null>(null);
 
   const isAdmin = user?.role === "admin";
   const canList = isAdmin || user?.role === "agent";
 
   const load = useCallback(async () => {
     try {
-      if (canList) setMine((await api("/api/properties/mine")).properties);
-      if (isAdmin) {
-        setRequests((await api("/api/agent-requests")).requests);
-        setPending((await api("/api/admin/properties/pending")).properties);
-      }
+      // run the requests at the same time, not one after another
+      const [own, agentRequests, waiting] = await Promise.all([
+        canList ? api("/api/properties/mine") : null,
+        isAdmin ? api("/api/agent-requests") : null,
+        isAdmin ? api("/api/admin/properties/pending") : null,
+      ]);
+      if (own) setMine(own.properties);
+      if (agentRequests) setRequests(agentRequests.requests);
+      if (waiting) setPending(waiting.properties);
     } catch (err) {
       setMessage((err as Error).message);
     }
@@ -37,27 +67,44 @@ export default function Dashboard() {
 
   // every button uses this: do the action, show a message, reload the lists
   async function run(action: () => Promise<unknown>, success: string) {
+    setBusy(true);
     setMessage("Working...");
     try {
       await action();
-      setMessage(success);
       await load();
+      setMessage(success);
       return true;
     } catch (err) {
       setMessage((err as Error).message);
       return false;
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function createListing(event: FormEvent<HTMLFormElement>) {
+  // one form handles both "new" and "edit"
+  async function saveListing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const body: Record<string, string | number> = {};
     for (const [key, value] of new FormData(form)) {
-      if (typeof value !== "string" || !value.trim()) continue;
+      if (typeof value !== "string") continue;
+      // when editing, an empty address or description means "clear it"
+      const mayClear = editing && (key === "address" || key === "description");
+      if (!value.trim() && !mayClear) continue;
       body[key] = numbers.includes(key) ? Number(value) : value.trim();
     }
-    if (await run(() => api("/api/properties", "POST", body), "Listing sent for approval.")) form.reset();
+    const ok = await run(
+      () =>
+        editing
+          ? api(`/api/properties/${editing.id}`, "PATCH", body)
+          : api("/api/properties", "POST", body),
+      editing ? "Changes saved." : "Listing created. It needs approval.",
+    );
+    if (ok) {
+      form.reset();
+      setEditing(null);
+    }
   }
 
   function upload(id: string, file: File | undefined) {
@@ -74,7 +121,10 @@ export default function Dashboard() {
     <main>
       <h1>Dashboard</h1>
       <p>You are signed in as <strong>{user.role}</strong>.</p>
-      {message && <p aria-live="polite">{message}</p>}
+      <p aria-live="polite" style={{ position: "sticky", top: 0, background: "#f5f4ef", fontWeight: 700 }}>
+        {message}
+      </p>
+      <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
 
       {user.role === "buyer" && (
         <>
@@ -133,6 +183,9 @@ export default function Dashboard() {
                   Add photo{" "}
                   <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { upload(home.id, e.target.files?.[0]); e.target.value = ""; }} />
                 </label>
+                <button onClick={() => { setEditing(home); setTimeout(() => document.getElementById("listing-form")?.scrollIntoView(), 0); }}>
+                  Edit
+                </button>
                 <button onClick={() => { if (confirm("Delete this listing?")) run(() => api(`/api/properties/${home.id}`, "DELETE"), "Listing deleted."); }}>
                   Delete
                 </button>
@@ -140,27 +193,29 @@ export default function Dashboard() {
             </div>
           ))}
 
-          <h2>New listing</h2>
-          <form className="stack form" onSubmit={createListing}>
-            <input name="title" placeholder="Title" aria-label="Title" required minLength={5} />
-            <select name="listingType" aria-label="Sale or rent">
+          <h2 id="listing-form">{editing ? `Edit: ${editing.title}` : "New listing"}</h2>
+          <form key={editing?.id ?? "new"} className="stack form" onSubmit={saveListing}>
+            <input name="title" placeholder="Title" aria-label="Title" required minLength={5} defaultValue={editing?.title} />
+            <select name="listingType" aria-label="Sale or rent" defaultValue={editing?.listing_type}>
               <option value="sale">For sale</option>
               <option value="rent">For rent</option>
             </select>
-            <input name="price" type="number" min="1" placeholder="Price (USD)" aria-label="Price" required />
-            <input name="city" placeholder="City" aria-label="City" required minLength={2} />
-            <input name="address" placeholder="Address" aria-label="Address" />
-            <textarea name="description" placeholder="Description (parking, pets, features)" aria-label="Description" rows={4} />
-            <input name="bedrooms" type="number" min="0" placeholder="Bedrooms" aria-label="Bedrooms" />
-            <input name="bathrooms" type="number" min="0" step="0.5" placeholder="Bathrooms" aria-label="Bathrooms" />
-            <input name="areaSqft" type="number" min="1" placeholder="Size (sq ft)" aria-label="Size in square feet" />
-            <input name="latitude" type="number" step="any" placeholder="Latitude (optional)" aria-label="Latitude" />
-            <input name="longitude" type="number" step="any" placeholder="Longitude (optional)" aria-label="Longitude" />
-            <input name="tourUrl" type="url" placeholder="Tour link (Matterport, Kuula, YouTube)" aria-label="Tour link" />
-            <button>Create listing</button>
+            <input name="price" type="number" min="1" step="any" placeholder="Price (USD)" aria-label="Price" required defaultValue={editing?.price} />
+            <input name="city" placeholder="City" aria-label="City" required minLength={2} defaultValue={editing?.city} />
+            <input name="address" placeholder="Address" aria-label="Address" defaultValue={editing?.address} />
+            <textarea name="description" placeholder="Description (parking, pets, features)" aria-label="Description" rows={4} defaultValue={editing?.description} />
+            <input name="bedrooms" type="number" min="0" placeholder="Bedrooms" aria-label="Bedrooms" defaultValue={editing?.bedrooms} />
+            <input name="bathrooms" type="number" min="0" step="0.5" placeholder="Bathrooms" aria-label="Bathrooms" defaultValue={editing?.bathrooms} />
+            <input name="areaSqft" type="number" min="1" placeholder="Size (sq ft)" aria-label="Size in square feet" defaultValue={editing?.area_sqft ?? ""} />
+            <input name="latitude" type="number" step="any" placeholder="Latitude (optional)" aria-label="Latitude" defaultValue={editing?.latitude ?? ""} />
+            <input name="longitude" type="number" step="any" placeholder="Longitude (optional)" aria-label="Longitude" defaultValue={editing?.longitude ?? ""} />
+            <input name="tourUrl" type="url" placeholder="Tour link (Matterport, Kuula, YouTube)" aria-label="Tour link" defaultValue={editing?.tour_url ?? ""} />
+            <button>{editing ? "Save changes" : "Create listing"}</button>
+            {editing && <button type="button" onClick={() => setEditing(null)}>Cancel</button>}
           </form>
         </>
       )}
+      </fieldset>
     </main>
   );
 }
